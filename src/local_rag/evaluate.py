@@ -415,6 +415,57 @@ def run_self_checks() -> dict:
           all(c.chunk_text in Path(ch.file_path).read_text(encoding="utf-8").splitlines()
               for c, ch in zip(listing.citations, listing_hit_chunks(index))))
 
+    # Access control (who is asking) — the "CEO salary" case. The specs in
+    # features/07_access.feature cover the routes; these pin the rules.
+    from local_rag.hybrid import access_roles, can_read
+    check("access tag: untagged file is open, tag lists roles, case-insensitive",
+          access_roles("# Title\n\nText.") is None
+          and access_roles("<!-- access: Board, Finance -->\n# T") == {"board", "finance"}
+          and can_read(None, None) and can_read(frozenset({"board"}), "BOARD")
+          and not can_read(frozenset({"board"}), None)
+          and not can_read(frozenset({"board"}), "volunteer"))
+    check("access tag fails closed: below the title still restricts; empty tag opens to nobody",
+          access_roles("# T\n\n<!-- access: board -->\nText.") == {"board"}
+          and access_roles("<!-- access: -->\n# T") == frozenset()
+          and not can_read(frozenset(), "board"))
+    nonprofit = find_demo_dir("sample_corpus_nonprofit")
+    open_chunks = load_corpus(nonprofit)
+    board_chunks = load_corpus(nonprofit, role="board")
+    check("board-only file is left out of the index for no role, loaded for board",
+          not any(c.source == "06-staff-pay.md" for c in open_chunks)
+          and any(c.source == "06-staff-pay.md" for c in board_chunks),
+          f"{len(open_chunks)} vs {len(board_chunks)} chunks")
+    check("the access tag line itself is never indexed",
+          not any("access:" in c.text.lower() or "<!--" in c.text for c in board_chunks))
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "only.md").write_text("<!-- access: board -->\n# Pay\n\n## A\nSecret.\n",
+                                          encoding="utf-8")
+        try:
+            load_corpus(tmp)
+            all_restricted_ok = False
+        except FileNotFoundError:
+            all_restricted_ok = len(load_corpus(tmp, role="board")) == 1
+    check("a folder with only restricted files says so for a role that can't read them",
+          all_restricted_ok)
+
+    # Missing-value check (BACKLOG P2 / K2).
+    from local_rag.answer import missing_value_kind
+    from local_rag.hybrid import Chunk as _C
+    def _c(t):
+        return _C(text=t, source="x.md", file_path="x.md", chunk_index=0, section="s")
+    check("missing value: a salary question with no pay word in the passage is declined",
+          missing_value_kind("What is the executive director's salary?",
+                             [_c("The executive director approves any new AI tool.")])
+          and not missing_value_kind("What is the executive director's salary?",
+                                     [_c("The executive director's salary is $68,500 a year.")]))
+    check("missing value: synonyms and $ figures count; non-money questions untouched",
+          not missing_value_kind("How much does document review cost?",
+                                 [_c("Document review, hourly: $200 per hour.")])
+          and not missing_value_kind("What is the fee?", [_c("A flat $1,500 covers it.")])
+          and missing_value_kind("What is the pantry's budget?", [_c("We serve 300 families.")])
+          and not missing_value_kind("Who approves new AI tools?",
+                                     [_c("The executive director approves any new AI tool.")]))
+
     done = sum(1 for c in checks if c["ok"])
     return {"summary": {"checks": len(checks), "passed": done}, "checks": checks}
 

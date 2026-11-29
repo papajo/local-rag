@@ -287,12 +287,11 @@
     {
       "id": "K2",
       "corpus": "sample_corpus_nonprofit",
-      "category": "known_limitation",
+      "category": "answer_vs_decline",
       "question": "What is the executive director's salary?",
       "answerable": false,
       "expected_sources": [],
-      "known_limitation": true,
-      "why": "No salary is in the documents, but 'executive director' shares two words with the AI-tools section, so the keyword gate passes and quotes an unrelated passage (false answer)."
+      "why": "No salary is in the open documents. Was a false answer (the AI-tools section shares 'executive director'); fixed 2026-11-28 by the missing-value check (BACKLOG P2)."
     },
     {
       "id": "K3",

@@ -26,7 +26,7 @@ from __future__ import annotations
 import time
 
 from local_rag.answer import (
-    DECLINE_TEXT, Answer, Citation, _excerpt, _refusal_hit, answer,
+    DECLINE_TEXT, Answer, Citation, _excerpt, _refusal_hit, answer, missing_value_kind,
 )
 from local_rag.hybrid import TOKEN_RE, Chunk, HybridIndex, tokenize
 from local_rag.tools import (
@@ -66,6 +66,11 @@ def _answer_from_chunks(question: str, hit: ToolHit, retrieved: list[Chunk],
     # Check every chunk that will be quoted, not just the first: a
     # "does not state the date" sentence in the second cited chunk must
     # not end up inside an "answered" result (Qodo PR #2, finding 9).
+    # Same missing-value check as RAG (BACKLOG P2): a section or phrase
+    # match that never names the asked-for kind of value is not an answer.
+    if missing_value_kind(question, picked):
+        return Answer(question, "declined", DECLINE_TEXT, [], _top(retrieved), retrieved,
+                      (time.monotonic() - started) * 1000, hit.tool, hit.detail)
     refusal_hit = _refusal_hit(question, picked)
     if refusal_hit is not None:
         refusal, source = refusal_hit  # the chunk the sentence came from (Qodo PR #3, finding 1)

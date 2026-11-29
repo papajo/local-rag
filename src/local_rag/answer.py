@@ -168,6 +168,12 @@ def answer(question: str, index: HybridIndex, top_k: int = 3) -> Answer:
     # second cited chunk be quoted inside an "answered" result); chunks
     # that are retrieved but never cited are ignored, so an unrelated
     # lower-ranked chunk still cannot block a good answer.
+    if missing_value_kind(question, [chunk for _, chunk in picked]):
+        # Plain decline, no "what the documents do say" quote: the
+        # closest passage is exactly the unrelated one we refuse to show.
+        return Answer(question, "declined", DECLINE_TEXT, [], top.rerank_score,
+                      retrieved, latency_ms)
+
     refusal = _refusal_sentence(question, [chunk for _, chunk in picked])
     if refusal is not None:
         return Answer(question, "declined",
@@ -184,6 +190,39 @@ def answer(question: str, index: HybridIndex, top_k: int = 3) -> Answer:
     )
     return Answer(question, "answered", answer_text, citations,
                   top.rerank_score, retrieved, latency_ms)
+
+
+# Missing-value check (BACKLOG P2, known failure K2). A question that
+# asks for a money value names its KIND: a salary, a fee, a budget. If no
+# passage that would be quoted names that kind of value at all (no word
+# from its group below), the documents cannot hold the answer, however
+# many other words match. "What is the executive director's salary?"
+# shares "executive director" with the AI-tools section; quoting it read
+# like an answer. Groups hold plain synonyms, so "How much does document
+# review cost?" still finds "Document review, hourly: $200 per hour" via
+# "hourly". Deliberately small and money-only: dates and durations are
+# handled by the refusal check below.
+VALUE_KINDS: tuple[frozenset[str], ...] = (
+    frozenset({"salary", "salaries", "pay", "paid", "wage", "wages",
+               "compensation", "earn", "earns", "income", "hourly", "rate", "rates"}),
+    frozenset({"fee", "fees", "cost", "costs", "price", "prices", "charge",
+               "charges", "rate", "rates", "hourly", "billed", "$"}),
+    frozenset({"budget", "budgets", "revenue", "funding", "spending"}),
+)
+
+
+def missing_value_kind(question: str, chunks: list[Chunk]) -> bool:
+    """True when the question asks for a kind of money value that none of
+    the chunks to be quoted names. Chunks with a "$" figure count as naming
+    a fee/price; a salary still needs a pay word."""
+    asked = set(TOKEN_RE.findall(question.lower()))
+    text = " ".join(c.text for c in chunks).lower()
+    words = set(TOKEN_RE.findall(text)) | ({"$"} if "$" in text else set())
+    for kind in VALUE_KINDS:
+        hits = asked & kind
+        if hits and not (words & kind):
+            return True
+    return False
 
 
 VALUE_TERMS = {"fee", "cost", "price", "deadline", "date", "when",

@@ -21,6 +21,7 @@ from local_rag.config import (
     SUPPORTED_EXTENSIONS,
     get_settings,
 )
+from local_rag.hybrid import access_roles
 from local_rag.metadata import extract_file_metadata
 from local_rag.models import DocumentChunk
 from local_rag.store import chunk_id, delete_file, find_similar_chunk, store_chunks, update_chunk_source_refs
@@ -622,6 +623,15 @@ def ingest(paths: list[Path] | None = None) -> dict:
                 progress.console.print(f"  [dim]Extracting: {doc.name}[/]")
                 text = extract_text(doc)
 
+                if doc.suffix.lower() == ".md" and access_roles(text) is not None:
+                    # The vector index has no role filter, so a file tagged
+                    # <!-- access: ... --> is never put in it. Restricted
+                    # files are answered only by `ask --role` (hybrid.py).
+                    progress.console.print(
+                        f"  [yellow]  Restricted (access tag), not indexed[/]")
+                    progress.advance(task)
+                    continue
+
                 if not text.strip():
                     progress.console.print(f"  [yellow]  No text extracted, skipping[/]")
                     failed += 1
@@ -847,6 +857,11 @@ def ingest_repo(repo_path: str | Path) -> dict:
             try:
                 progress.console.print(f"  [dim]{doc.name}[/]")
                 text = extract_text(doc)
+                if doc.suffix.lower() == ".md" and access_roles(text) is not None:
+                    progress.console.print(
+                        f"  [yellow]  Restricted (access tag), not indexed[/]")
+                    progress.advance(task)
+                    continue
                 if not text.strip():
                     failed += 1
                     progress.advance(task)

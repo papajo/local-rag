@@ -256,7 +256,7 @@ give the same results as before these fixes.
 - Path, precision and recall numbers for tool routes use the hybrid
   retrieval run alongside every question, so the Part 1 retrieval metrics
   match the RAG-only run by construction.
-- 36 questions on 11 invented files is a regression check, not a benchmark.
+- 36 questions on 12 invented files is a regression check, not a benchmark.
 
 ### Behaviour specs and backlog
 
@@ -271,8 +271,9 @@ Scenario: N8 The annual budget (apostrophe must not fool it)
   And it cites nothing
 ```
 
-35 scenarios cover all 36 eval cases (answers, declines, follow-ups,
-regressions, and the 3 known failures tagged `@known-failure`). They run
+48 scenarios: 45 that gate the run (they cover all 36 eval cases, plus
+the access and missing-value checks below) and 3 known failures tagged
+`@known-failure` (K1, K3, K4). They run
 as Part 5 of `local-rag eval`, or alone with `python -m local_rag.specs`.
 The runner is stdlib only, and an unknown step is an error, never
 skipped. A run fails if any eval case id has no matching scenario.
@@ -281,6 +282,55 @@ skipped. A run fails if any eval case id has no matching scenario.
 local-rag should do better, including K1 to K3) and the Kaizen backlog
 (what the build-and-check process should do better). Rule: a new bug
 gets a failing scenario first.
+
+### Who is asking (access control)
+
+An answer can be correct and still be a failure. If a new volunteer asks
+"What is the executive director's salary?" and gets the number, search
+worked, but board-only data leaked. (The "CEO salary" example comes from
+Sai Gayatri Vadali's free AI engineering course intro, BuildLifeandAI,
+2026-11-26.)
+
+Put this line at the top of a Markdown file to restrict it:
+
+```markdown
+<!-- access: board -->
+```
+
+Several roles: `<!-- access: board, finance -->`. Then:
+
+```bash
+uv run local-rag ask "What is the executive director's salary?" --corpus sample_corpus_nonprofit
+#   -> no salary, no citation of the board-only file
+uv run local-rag ask "What is the executive director's salary?" --corpus sample_corpus_nonprofit --role board
+#   -> "$68,500 a year" [06-staff-pay.md]   (invented figure)
+```
+
+How it works: a restricted file is left out of the index unless the
+asker's `--role` matches (case-insensitive). So no route can show it: not
+the document list, not an exact "quoted phrase", not a section match, not
+RAG, and not the "what the documents do say" quote a decline can add.
+To someone without the role, a restricted file looks exactly like a file
+that is not there: same decline, no file name, no hint it exists. Files
+without the line are open to everyone, so untagged folders behave as
+before. The tag counts on any line (a tag misplaced under the title still
+restricts the file), and an empty tag (`<!-- access: -->`) opens the file
+to nobody. `ingest` never puts a tagged file in the vector index, because
+that index has no role filter yet.
+
+Checked by `features/07_access.feature` (A1 to A6, written first and
+failing on the old code: 5 of 6 failed) plus 5 rule checks in eval Part 4.
+Demo file: `sample_corpus_nonprofit/06-staff-pay.md` (board only; every
+figure invented).
+
+Limits, plainly: `--role` is a label the caller passes, not a login. It
+stops the assistant from handing restricted text to the wrong person; it
+does not stop someone who can read the folder itself. Real deployments
+take the role from a sign-in, and keep restricted files where only that
+role's process can read them. Without the role, the salary question gets a
+clean decline: a money question (salary, fee, budget) is declined when no
+quoted passage names that kind of value (`features/08_missing_value.feature`,
+was known failure K2).
 
 Notes: the demo runs with $0 and no server (TF-IDF is a stand-in for
 the SIE embeddings so it runs anywhere). In production, swap the TF-IDF

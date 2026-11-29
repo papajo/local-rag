@@ -525,6 +525,11 @@ def ask(
     queue: Path | None = typer.Option(
         None, "--queue", help="Review queue file (default: data/review_queue.json)"
     ),
+    role: str | None = typer.Option(
+        None, "--role",
+        help="Who is asking (e.g. board). Files tagged <!-- access: ... --> are "
+             "searched only for a matching role; with no role, only untagged files.",
+    ),
 ) -> None:
     """Answer one question with citations, or decline if the corpus has no answer.
 
@@ -533,6 +538,9 @@ def ask(
     is the bundled sample firm corpus (sample_corpus/, fictional data
     only). Pass --corpus to point at any other folder of Markdown files.
     With --review the answer is held for a human (see `local-rag review`).
+    With --role, files whose first line is <!-- access: board --> (etc.)
+    are searched only when the role matches; otherwise they are left out
+    entirely, as if they were not there.
     """
     import json as _json
 
@@ -542,7 +550,7 @@ def ask(
 
     try:
         corpus_dir = corpus or find_demo_dir("sample_corpus")
-        index = HybridIndex(load_corpus(corpus_dir))
+        index = HybridIndex(load_corpus(corpus_dir, role=role))
     except FileNotFoundError as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=2)

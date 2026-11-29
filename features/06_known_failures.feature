@@ -13,13 +13,6 @@ Feature: Known failures, kept visible
     Then it answers
     And it cites "03-donations-policy.md"
 
-  @known-failure @K2
-  Scenario: K2 A salary that is not in the documents is declined
-    Given the documents in "sample_corpus_nonprofit"
-    When I ask "What is the executive director's salary?"
-    Then it declines
-    And it cites nothing
-
   @known-failure @K3
   Scenario: K3 The flat-fee deadline is not answered from "What the flat fee covers"
     Given the documents in "sample_corpus"
@@ -27,3 +20,13 @@ Feature: Known failures, kept visible
     Then it may answer or decline
     And it cites "03-fee-policy.md"
     And it does not quote the section "What the flat fee covers"
+
+  @known-failure @K4
+  Scenario: K4 "Price" finds the flat fee
+    # Before the P2 fix this answered from the intake checklist (wrong
+    # file, no price). Now it declines, which is honest but still a miss:
+    # the flat fee is in 03-fee-policy.md. Same word gap as K1 (BACKLOG P11).
+    Given the documents in "sample_corpus"
+    When I ask "What is the price of an uncontested divorce?"
+    Then it answers
+    And it cites "03-fee-policy.md"
