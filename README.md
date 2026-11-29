@@ -271,9 +271,9 @@ Scenario: N8 The annual budget (apostrophe must not fool it)
   And it cites nothing
 ```
 
-44 scenarios: 41 that gate the run (they cover all 36 eval cases, plus
-the 6 access checks below) and the 3 known failures tagged
-`@known-failure`. They run
+48 scenarios: 45 that gate the run (they cover all 36 eval cases, plus
+the access and missing-value checks below) and 3 known failures tagged
+`@known-failure` (K1, K3, K4). They run
 as Part 5 of `local-rag eval`, or alone with `python -m local_rag.specs`.
 The runner is stdlib only, and an unknown step is an error, never
 skipped. A run fails if any eval case id has no matching scenario.
@@ -327,10 +327,10 @@ Limits, plainly: `--role` is a label the caller passes, not a login. It
 stops the assistant from handing restricted text to the wrong person; it
 does not stop someone who can read the folder itself. Real deployments
 take the role from a sign-in, and keep restricted files where only that
-role's process can read them. Also, without the role, the salary question
-still hits the known false answer K2 (unrelated passages that mention the
-executive director are quoted); no pay figure appears, but the reply is
-not a clean decline yet.
+role's process can read them. Without the role, the salary question gets a
+clean decline: a money question (salary, fee, budget) is declined when no
+quoted passage names that kind of value (`features/08_missing_value.feature`,
+was known failure K2).
 
 Notes: the demo runs with $0 and no server (TF-IDF is a stand-in for
 the SIE embeddings so it runs anywhere). In production, swap the TF-IDF

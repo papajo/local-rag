@@ -448,6 +448,24 @@ def run_self_checks() -> dict:
     check("a folder with only restricted files says so for a role that can't read them",
           all_restricted_ok)
 
+    # Missing-value check (BACKLOG P2 / K2).
+    from local_rag.answer import missing_value_kind
+    from local_rag.hybrid import Chunk as _C
+    def _c(t):
+        return _C(text=t, source="x.md", file_path="x.md", chunk_index=0, section="s")
+    check("missing value: a salary question with no pay word in the passage is declined",
+          missing_value_kind("What is the executive director's salary?",
+                             [_c("The executive director approves any new AI tool.")])
+          and not missing_value_kind("What is the executive director's salary?",
+                                     [_c("The executive director's salary is $68,500 a year.")]))
+    check("missing value: synonyms and $ figures count; non-money questions untouched",
+          not missing_value_kind("How much does document review cost?",
+                                 [_c("Document review, hourly: $200 per hour.")])
+          and not missing_value_kind("What is the fee?", [_c("A flat $1,500 covers it.")])
+          and missing_value_kind("What is the pantry's budget?", [_c("We serve 300 families.")])
+          and not missing_value_kind("Who approves new AI tools?",
+                                     [_c("The executive director approves any new AI tool.")]))
+
     done = sum(1 for c in checks if c["ok"])
     return {"summary": {"checks": len(checks), "passed": done}, "checks": checks}
 
