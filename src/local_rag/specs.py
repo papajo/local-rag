@@ -14,6 +14,7 @@ every word; the code can change underneath as long as the specs pass.
 Supported steps (one per line, Given/When/Then/And/But all work):
   Given the documents in "<corpus folder>"
   Given the previous question was "<question>"
+  Given I am asking as "<role>"              (default: no role; see "access" in hybrid.py)
   When I ask "<question>"
   Then it answers | Then it declines | Then it may answer or decline
   Then it cites "<file>"                    (at least this file)
@@ -30,6 +31,9 @@ Supported steps (one per line, Given/When/Then/And/But all work):
                                           (every citation is a title, with no
                                           chunk or section in its JSON form)
   Then each listing citation's evidence is a line from its own file
+  Then the answer contains "<text>"
+  Then the answer does not contain "<text>"  (checks the whole reply: answer or
+                                          decline text, and every quote)
 Every scenario also checks, without a step, that each quote is word-for-
 word inside the passage it cites.
 
@@ -125,18 +129,19 @@ def load_specs(features_dir: Path | None = None) -> list[Scenario]:
     return out
 
 
-_indexes: dict[str, HybridIndex] = {}
+_indexes: dict[tuple[str, str | None], HybridIndex] = {}
 
 
-def _index(corpus: str) -> HybridIndex:
-    if corpus not in _indexes:
-        _indexes[corpus] = HybridIndex(load_corpus(find_demo_dir(corpus)))
-    return _indexes[corpus]
+def _index(corpus: str, role: str | None = None) -> HybridIndex:
+    key = (corpus, role)
+    if key not in _indexes:
+        _indexes[key] = HybridIndex(load_corpus(find_demo_dir(corpus), role=role))
+    return _indexes[key]
 
 
 def run_scenario(sc: Scenario) -> tuple[bool, list[str]]:
     """Run one scenario. Returns (passed, failure messages)."""
-    corpus = previous = None
+    corpus = previous = role = None
     result = None
     expected_files: set[str] = set()
     failures: list[str] = []
@@ -153,10 +158,12 @@ def run_scenario(sc: Scenario) -> tuple[bool, list[str]]:
             corpus = args[0]
         elif re.fullmatch(r'the previous question was ""', shape):
             previous = args[0]
+        elif re.fullmatch(r'I am asking as ""', shape):
+            role = args[0]
         elif re.fullmatch(r'I ask ""', shape):
             if corpus is None:
                 raise SpecError(f"{sc.file}:{sc.line}: no 'Given the documents in' step")
-            result = route_answer(args[0], _index(corpus), top_k=3,
+            result = route_answer(args[0], _index(corpus, role), top_k=3,
                                   previous_question=previous)
             for c in result.citations:  # implicit: quotes are word-for-word
                 quote = " ".join(c.quote.rstrip("…").split())
@@ -255,11 +262,27 @@ def run_scenario(sc: Scenario) -> tuple[bool, list[str]]:
                 if c.chunk_text not in lines:
                     failures.append(f"evidence for {c.source} is not a line of "
                                     f"that file: {c.chunk_text!r}")
+        elif re.fullmatch(r'the answer (does not )?contains? ""', shape):
+            # The whole reply a person would see: the answer or decline
+            # text (a decline can quote "what the documents do say") and
+            # every citation's quote.
+            r = need_result(step)
+            seen = " ".join([r.answer_text] + [c.quote for c in r.citations])
+            negated = " does not " in f" {step} "
+            if negated and args[0] in seen:
+                failures.append(f"the reply contains {args[0]!r}: ...{_around(seen, args[0])}...")
+            elif not negated and args[0] not in seen:
+                failures.append(f"the reply does not contain {args[0]!r}")
         else:
             raise SpecError(f"{sc.file}:{sc.line}: unknown step: {step}")
     if result is None:
         raise SpecError(f"{sc.file}:{sc.line}: scenario never asks a question")
     return (not failures), failures
+
+
+def _around(text: str, needle: str, width: int = 40) -> str:
+    i = text.find(needle)
+    return text[max(0, i - width): i + len(needle) + width]
 
 
 def eval_ids_missing(scenarios: list[Scenario]) -> list[str]:

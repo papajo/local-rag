@@ -38,6 +38,8 @@ Status: `open` · `doing` · `done (date)` · `dropped (why)`
 | P6 | RAG fallback runs the hybrid search twice (Qodo PR #2, finding 6) | none | Reuse the first result; performance only | open (low risk) |
 | P7 | Default review-queue path for a wheel install points inside the package (Qodo PR #2, finding 10) | none | Default to a user data folder; `--queue` / `$LOCAL_RAG_REVIEW_QUEUE` work today | open |
 | P8 | Follow-ups remember one turn only | `features/04` M1 to M4 | Only if a real user needs more | open (by design) |
+| P9 | Anyone could get any answer: a volunteer asking for the executive director's salary got the board-only figure, quoted and cited ("CEO salary" case) | `features/07` A1 to A6, eval Part 4 | `<!-- access: role -->` tag; restricted files left out of the index unless `ask --role` matches; `ingest` skips tagged files | done (2026-11-28) |
+| P10 | `--role` is a label the caller passes, not a sign-in | none (needs a design) | Take the role from the web UI login / an API token when a real deployment needs it | open |
 
 ## Kaizen backlog
 
@@ -53,6 +55,7 @@ Status: `open` · `doing` · `done (date)` · `dropped (why)`
 | Z8 | An "it cites" check on a declined answer passes whatever file it names (Qodo PR #5, finding 3) | On a decline, a cites step must fail — a decline cites nothing, so the step to use is "it cites nothing" | open |
 | Z9 | Spec coverage counts tags only, so a tag on the wrong scenario still counts as covering that eval case (Qodo PR #5, finding 4) | Check the scenario actually asks the tagged case's question, or generate the specs from the eval ids | open |
 | Z10 | One bad spec file crashed the whole eval with a traceback and no results (Qodo PR #5, finding 5) | Guard `run_specs()` in `evaluate.py`: report the spec error as Part 5 failing and exit 2 | done (2026-11-27, local only, unpushed) |
+| Z11 | The eval only checked "is the answer from the right file", never "should this person see it", so a correct-but-leaking answer passed | Access specs in `features/07`: every route (list, phrase, section, RAG, decline quote) checked for no restricted text, citation or file name | done (2026-11-28) |
 
 ## Done log
 
@@ -81,3 +84,15 @@ Status: `open` · `doing` · `done (date)` · `dropped (why)`
   checks in eval Part 4. Finding 5 fixed the same day: a bad spec file
   now reports as Part 5 failing with exit 2 instead of crashing the eval.
   Findings 2–4 logged as Z7–Z9, not fixed yet.
+- 2026-11-28 P9 / Z11 (the "CEO salary" case, from Sai Gayatri Vadali's
+  free AI engineering course intro): added the invented board-only file
+  `sample_corpus_nonprofit/06-staff-pay.md` and six scenarios in
+  `features/07_access.feature` first. On the old code 5 of 6 failed: the
+  salary was quoted to a volunteer and to a caller with no role, the
+  board-only file showed in the document list, an exact phrase pulled its
+  pay band, and a decline quoted it as "what the documents do say". Then
+  added the `<!-- access: ... -->` tag and `ask --role`; all 41 gated
+  scenarios pass, Parts 1 and 2 unchanged. Checked that turning the role
+  check off makes 5 scenarios and 4 rule checks fail. Honest limit: K2
+  still gives a false answer to the salary question without the role
+  (unrelated passages, no pay figure).

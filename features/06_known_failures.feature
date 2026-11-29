@@ -15,6 +15,10 @@ Feature: Known failures, kept visible
 
   @known-failure @K2
   Scenario: K2 A salary that is not in the documents is declined
+    # With no role, the board-only 06-staff-pay.md is not loaded (see
+    # features/07_access.feature), so for this asker the salary is not in
+    # the documents. Today unrelated passages that mention the executive
+    # director are quoted instead (BACKLOG P2).
     Given the documents in "sample_corpus_nonprofit"
     When I ask "What is the executive director's salary?"
     Then it declines

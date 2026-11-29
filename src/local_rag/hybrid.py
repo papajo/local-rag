@@ -40,6 +40,47 @@ STOPWORDS = {
 
 TOKEN_RE = re.compile(r"[a-z0-9]+")
 
+# Access control (who is asking). A Markdown file containing a line that
+# is only an HTML comment like (put it on the first line, by convention)
+#     <!-- access: board -->            or   <!-- access: board, finance -->
+# is restricted: it is loaded only for someone asking with one of those
+# roles (`local-rag ask --role board`). Everyone else, including a caller
+# who gives no role, never has its text in the index at all, so no route
+# (file list, exact phrase, section, RAG, or a decline's "what the
+# documents do say" quote) can show it, cite it or name it. A restricted
+# file the asker cannot see looks exactly like a file that is not there.
+# Files without the line are open to everyone, so untagged folders behave
+# exactly as before. The comment line itself is never indexed.
+# Idea: Sai Gayatri Vadali's "CEO salary" example (BuildLifeandAI free AI
+# engineering course intro, 2026-11-26): an answer can be correct and
+# still be a failure if the person asking should not see it.
+ACCESS_RE = re.compile(r"^\s*<!--\s*access\s*:\s*(.*?)\s*-->\s*$", re.IGNORECASE)
+
+
+def access_roles(text: str) -> frozenset[str] | None:
+    """Roles allowed to read a file, from its access line.
+
+    None means the file is open to everyone. The tag counts on ANY line,
+    not just the first: a tag accidentally placed under the title still
+    restricts the file (fails closed). Several tags: every listed role
+    may read it. A tag with no usable role (``<!-- access: -->``) gives
+    an empty set: nobody can read it, again failing closed.
+    """
+    roles: set[str] | None = None
+    for line in text.splitlines():
+        m = ACCESS_RE.match(line)
+        if m:
+            roles = (roles or set()) | {
+                r.strip().lower() for r in m.group(1).split(",") if r.strip()}
+    return None if roles is None else frozenset(roles)
+
+
+def can_read(roles: frozenset[str] | None, role: str | None) -> bool:
+    """True if someone asking as `role` may read a file tagged `roles`."""
+    if roles is None:
+        return True
+    return role is not None and role.strip().lower() in roles
+
 
 def tokenize(text: str) -> list[str]:
     """Lowercase word tokens, stopwords removed."""
@@ -79,6 +120,8 @@ def chunk_document(path: Path, max_chars: int = 900) -> list[Chunk]:
     # Drop only the SAMPLE DATA banner (the blockquote at the top of each
     # sample file). Other blockquotes are real content and are indexed.
     lines = _strip_sample_banner(text.splitlines())
+    # The access tag is a control line, not content: never index it.
+    lines = [ln for ln in lines if not ACCESS_RE.match(ln)]
     chunks: list[Chunk] = []
     section = ""
     buf: list[str] = []
@@ -149,8 +192,11 @@ def _split_long(line: str, max_chars: int) -> list[str]:
     return pieces
 
 
-def load_corpus(corpus_dir: str | Path) -> list[Chunk]:
-    """Load every .md file in a directory, in filename order.
+def load_corpus(corpus_dir: str | Path, role: str | None = None) -> list[Chunk]:
+    """Load every .md file in a directory that `role` may read, in filename order.
+
+    `role` is who is asking (e.g. "board"); None means no role, so only
+    untagged files load. See ACCESS_RE above.
 
     Raises instead of returning nothing: a wrong path or an empty folder
     used to load zero chunks and quietly decline every question, which
@@ -164,8 +210,22 @@ def load_corpus(corpus_dir: str | Path) -> list[Chunk]:
     if not paths:
         raise FileNotFoundError(f"No .md files in corpus folder: {corpus_dir}")
     chunks: list[Chunk] = []
+    readable = 0
     for path in paths:
+        roles = access_roles(path.read_text(encoding="utf-8"))
+        if not can_read(roles, role):
+            continue
+        readable += 1
         chunks.extend(chunk_document(path))
+    if not readable:
+        # Every file is restricted and this asker may read none of them.
+        # Saying so (rather than declining every question) is not a leak:
+        # the caller already sees the folder; it learns only that nothing
+        # in it is open to this role.
+        raise FileNotFoundError(
+            f"No .md files in {corpus_dir} are open to "
+            f"{'role ' + repr(role) if role else 'askers with no role'} "
+            f"({len(paths)} file(s), all restricted)")
     # Filenames are not content: a folder holding only empty, banner-only
     # or headings-only .md files produces no chunks, and would otherwise
     # decline every question as if it had searched real documents
