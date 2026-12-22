@@ -1,0 +1,33 @@
+# local-rag + SIE (Superlinked Inference Engine) in two containers.
+#
+#   docker compose up -d
+#   open http://127.0.0.1:9000
+#
+# Put documents you want to search in ./documents on the host.
+# First start is slow: SIE downloads the three model weights it needs.
+services:
+  sie:
+    # Image and model filter exactly as documented in instructions.md.
+    # GPU hosts: this is the CUDA image. CPU-only hosts can swap in the
+    # CPU variant of the same image if SIE publishes one for their setup.
+    image: ghcr.io/superlinked/sie-server:latest-cuda12-default
+    environment:
+      SIE_MODEL_FILTER: "BAAI/bge-m3,cross-encoder/ms-marco-MiniLM-L-6-v2,urchade/gliner_multi-v2.1"
+    ports:
+      - "8080:8080"
+
+  local-rag:
+    build: .
+    image: papajo/local-rag:latest
+    environment:
+      SIE_BASE_URL: "http://sie:8080"
+    ports:
+      - "9000:9000"
+    volumes:
+      - ./documents:/documents
+      - local-rag-data:/app/data
+    depends_on:
+      - sie
+
+volumes:
+  local-rag-data:
